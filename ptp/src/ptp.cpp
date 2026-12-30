@@ -110,7 +110,7 @@ namespace ptp {
     }
 
     static Eigen::Vector3d LineEquation(const Eigen::Vector2d& tau, const Eigen::Vector2d& point) {
-        return Eigen::Vector3d(tau(0) * point(1) - tau(1) * point(0), -tau(1), tau(0)).normalized();
+        return Eigen::Vector3d(tau(1) * point(0) - tau(0) * point(1), -tau(1), tau(0)).normalized();
     };
     static void RemoveColinear(std::vector<Eigen::Vector3d>& lines) {
         if (lines.size() < 4)
@@ -386,7 +386,7 @@ namespace ptp {
     const Eigen::Vector4d Polygon3D::PlaneEquation(const std::vector<Eigen::Vector3d>& vertices)
     {
         const Eigen::Vector3d normal = -Normal(vertices); // Minus sign to ensure this function takes positive values inside the polyhedron
-        return Eigen::Vector4d(normal.dot(vertices[0]), normal(0), normal(1), normal(2)).normalized();
+        return Eigen::Vector4d(-normal.dot(vertices[0]), normal(0), normal(1), normal(2)).normalized();
     }
 
     const std::vector<Eigen::Vector3d> Polygon3D::GetVertices(const std::vector<Eigen::Vector3d>& polyhedronVertices, const std::vector<size_t>& faceIndices)

@@ -239,6 +239,48 @@ static Eigen::Matrix3d cuboidInertiaTensor(const double dx, const double dy, con
 	return I;
 }
 
+// Every returned line must contain its share of the boundary, and be positive on the inner side.
+static void checkLines(const std::vector<Eigen::Vector3d>& lines, const std::vector<Eigen::Vector2d>& vertices, const Eigen::Vector2d& inside) {
+	for (const auto& line : lines) {
+		int count = 0;
+		for (const auto& v : vertices)
+			count += std::abs(line(0) + line(1) * v(0) + line(2) * v(1)) < tol;
+		REQUIRE(count >= 2);
+		REQUIRE(line(0) + line(1) * inside(0) + line(2) * inside(1) > tol);
+	}
+}
+
+TEST_CASE("Line and plane equations") {
+	SECTION("Unique sides") {
+		const std::vector<Eigen::Vector2d> rectangle{ {1., 2.}, {3., 2.}, {3., 5.}, {1., 5.} };
+		const auto sides = ptp::Polygon2D::UniqueSides(rectangle);
+		REQUIRE(sides.size() == 4);
+		checkLines(sides, rectangle, Eigen::Vector2d(2., 3.));
+	}
+	SECTION("Unique reentrant sides") {
+		const std::vector<Eigen::Vector2d> polygon{ {1., 1.}, {3., 1.}, {3., 2.}, {2., 2.}, {2., 3.}, {1., 3.} };
+		const auto sides = ptp::Polygon2D::UniqueReentrantSides(polygon);
+		REQUIRE(sides.size() == 2);
+		checkLines(sides, polygon, Eigen::Vector2d(1.5, 1.5));
+	}
+	SECTION("Planes") {
+		Polyhedron brick = cuboid(1., 2., 3.);
+		const Eigen::Vector3d center(4., 5., 6.);
+		ptp::Transform::TranslateVertices(brick.vertices, center);
+		for (const auto& face : brick.faces) {
+			const auto vertices = ptp::Polygon3D::GetVertices(brick.vertices, face);
+			const Eigen::Vector4d plane = ptp::Polygon3D::PlaneEquation(vertices);
+			for (const auto& v : vertices)
+				REQUIRE_THAT(plane(0) + plane.tail<3>().dot(v), Catch::Matchers::WithinAbs(0., tol));
+			REQUIRE(plane(0) + plane.tail<3>().dot(center) > tol);
+		}
+		const auto planes = ptp::Polyhedron::UniquePlanes(brick.vertices, brick.faces);
+		REQUIRE(planes.size() == 6);
+		for (const auto& plane : planes)
+			REQUIRE(plane(0) + plane.tail<3>().dot(center) > tol);
+	}
+}
+
 static Polyhedron icosahedron() {
 	Polyhedron poly;
 
