@@ -81,6 +81,13 @@ Feel free to clone the project or add as a submodule to your repository, but don
 git clone --recursive https://github.com/tiagomhrd/ptp.git
 ```
 
+With CMake, add the inner `ptp` folder and link to the `ptp` target, which also provides the include paths:
+```cmake
+add_subdirectory(third_party/ptp/ptp)
+target_link_libraries(your_target ptp)
+```
+Then use `#include <ptp.h>`.
+
 ### Dependencies
 
 For external dependencies, this relies on `<algorithm>`, `Eigen` and `Mnl`.

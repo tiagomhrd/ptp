@@ -10,5 +10,5 @@ ${CMAKE_CURRENT_SOURCE_DIR}/src/ptp.cpp
 set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_STANDARD 17)
 
 target_include_directories(${PROJECT_NAME} 
-PRIVATE src ../third_party/ 
+PUBLIC src ../third_party/ 
 )
