@@ -16,88 +16,88 @@
 #include <mnl/include/mnl.hpp>
 #include <mnl/include/glq.hpp>
 
-#ifndef M_PI2
-#define M_PI2 1.570796326794897
-#endif // !M_PI2
-
-static double _pow(double base, int exp)
-{
-    double result = 1.;
-    for (;;)
+namespace ptp {
+    // Fills powers with {1, x, x^2, ...}
+    static void FillPowers(std::vector<double>& powers, const double x)
     {
-        if (exp & 1)
-            result *= base;
-        exp >>= 1;
-        if (!exp)
-            break;
-        base *= base;
+        powers[0] = 1.;
+        for (size_t i = 1; i < powers.size(); ++i)
+            powers[i] = powers[i - 1] * x;
     }
 
-    return result;
-}
+    /*
+        Last step of the homogeneous numerical integration.
+        Takes the boundary terms of each monomial and turns them into integrals over the domain, adding the terms that depend
+        on the integrals of the derivatives. Those are of lower order, so they are always ready when needed.
+        The loops follow the indexing in MNL: by total order k, then by decreasing exponent of x, then of y.
+    */
+    static void AddDerivativeTerms(std::vector<double>& integrals, const Eigen::Vector2d& x0, const int maxOrder)
+    {
+        int alpha = 0;
+        for (int k = 0; k <= maxOrder; ++k) {
+            const int lower = mnl::PSpace2D::SpaceDim(k - 2); // Index of the first monomial of order k - 1
+            for (int ey = 0; ey <= k; ++ey, ++alpha) {
+                const int ex = k - ey;
+                if (ex > 0)
+                    integrals[alpha] += x0(0) * ex * integrals[lower + ey];
+                if (ey > 0)
+                    integrals[alpha] += x0(1) * ey * integrals[lower + ey - 1];
+                integrals[alpha] /= k + 2.;
+            }
+        }
+    }
+    // The domain can be a polygon (domainDimension = 2) or a polyhedron (domainDimension = 3).
+    static void AddDerivativeTerms(std::vector<double>& integrals, const Eigen::Vector3d& x0, const int maxOrder, const int domainDimension)
+    {
+        int alpha = 0;
+        for (int k = 0; k <= maxOrder; ++k) {
+            const int lower = mnl::PSpace3D::SpaceDim(k - 2); // Index of the first monomial of order k - 1
+            for (int eyz = 0; eyz <= k; ++eyz) {
+                const int ex = k - eyz;
+                const int dx = lower + mnl::PSpace2D::SpaceDim(eyz - 1), dyz = lower + mnl::PSpace2D::SpaceDim(eyz - 2);
+                for (int ez = 0; ez <= eyz; ++ez, ++alpha) {
+                    const int ey = eyz - ez;
+                    if (ex > 0)
+                        integrals[alpha] += x0(0) * ex * integrals[dx + ez];
+                    if (ey > 0)
+                        integrals[alpha] += x0(1) * ey * integrals[dyz + ez];
+                    if (ez > 0)
+                        integrals[alpha] += x0(2) * ez * integrals[dyz + ez - 1];
+                    integrals[alpha] /= k + (double)domainDimension;
+                }
+            }
+        }
+    }
 
-namespace ptp {
     const std::vector<double> Polygon2D::MonomialIntegrals(const std::vector<Eigen::Vector2d>& vertices, const int maxOrder)
     {
         std::vector<double> integrals(mnl::PSpace2D::SpaceDim(maxOrder));
-        const Eigen::Vector2d& x0 = vertices[0];
-        const size_t nv = vertices.size();
-
-        // Create and initialize edge constants.
-        const Eigen::VectorXd edgeConstants = [&x0, &vertices, &nv]() {
-            Eigen::VectorXd res = Eigen::VectorXd::Zero(nv - 2);
-            Eigen::Matrix2d Q;
-            Q << 0., 1., -1., 0.;
-            std::transform(vertices.cbegin() + 1, vertices.cend() - 1,
-                vertices.cbegin() + 2, res.begin(),
-                [&Q, &x0](const auto& xs, const auto& xe) {
-                    return (xs - x0).dot(Q * (xe - xs));
-                });
-            return res;
-            }();
-
-
-            for (int n = 1, ngMax = (int)ceil((maxOrder + 1.) * .5); n <= ngMax; ++n) {
-                // Initialize quadrature structures
-                const auto quadrature = mnl::GaussLegendreR(2 * n - 1);
-                const size_t ng = quadrature.size();
-                Eigen::VectorXd w = Eigen::VectorXd::Zero(ng);
-                std::vector<std::vector<Eigen::Vector2d>> edgeGaussPos(nv - 2);
-                for (auto& vec : edgeGaussPos) {
-                    vec.reserve(ng);
-                }
-                size_t g{};
-                for (const auto & [xig, wg] : quadrature) {
-                    w(g) = wg;
-                    for (size_t e = 1; e <= nv - 2; ++e) {
-                        edgeGaussPos[e - 1].push_back(vertices[e] * (1 - xig) + vertices[e + 1] * xig);
-                    }
-                    ++g;
-                }
-
-                // The order has to be iterated because of the homegeneous numerical integration
-                for (int k = 2 * (n - 1), maxk = std::min(maxOrder, 2 * n - 1); k <= maxk; ++k) {
-                    const double orderConst = pow((double)(k + 2), -1.);
-                    for (int alpha = mnl::PSpace2D::SpaceDim(k - 1), maxAlpha = mnl::PSpace2D::SpaceDim(k); alpha < maxAlpha; ++alpha) {
-                        const int ex = mnl::PSpace2D::Exponent(alpha, 0),
-                            ey = mnl::PSpace2D::Exponent(alpha, 1),
-                            dx = mnl::PSpace2D::D(alpha, 0),
-                            dy = mnl::PSpace2D::D(alpha, 1);
-                        Eigen::VectorXd partialIntegral = Eigen::VectorXd::Zero(nv - 2);
-                        std::transform(edgeGaussPos.cbegin(), edgeGaussPos.cend(), partialIntegral.begin(),
-                            [ng, ex, ey, &w](const auto& edgePosVector) {
-                                Eigen::VectorXd values = Eigen::VectorXd::Zero(ng);
-                                std::transform(edgePosVector.cbegin(), edgePosVector.cend(), values.begin(),
-                                    [ex, ey](const auto& pos) { return _pow(pos[0], ex) * _pow(pos[1], ey); });
-                                return values.dot(w);
-                            });
-                        integrals[alpha] = partialIntegral.dot(edgeConstants) + (dx >= 0 ? x0(0) * ex * integrals[dx] : 0.0) + (dy >= 0 ? x0(1) * ey * integrals[dy] : 0.0);
-                        integrals[alpha] *= orderConst;
-                    }
-                }
-            }
-
+        if (integrals.empty())
             return integrals;
+
+        const Eigen::Vector2d& x0 = vertices[0];
+        // This rule is exact for every order up to maxOrder
+        const auto quadrature = mnl::GaussLegendreR(maxOrder);
+        std::vector<double> xPowers(maxOrder + 1), yPowers(maxOrder + 1);
+
+        // The edges connected to x0 do not contribute
+        for (size_t e = 1; e + 1 < vertices.size(); ++e) {
+            const Eigen::Vector2d fromX0 = vertices[e] - x0, edge = vertices[e + 1] - vertices[e];
+            const double edgeConstant = fromX0(0) * edge(1) - fromX0(1) * edge(0);
+            for (const auto& [xig, wg] : quadrature) {
+                const Eigen::Vector2d pos = vertices[e] * (1 - xig) + vertices[e + 1] * xig;
+                FillPowers(xPowers, pos(0));
+                FillPowers(yPowers, pos(1));
+                const double weight = wg * edgeConstant;
+                size_t alpha = 0;
+                for (int k = 0; k <= maxOrder; ++k)
+                    for (int ey = 0; ey <= k; ++ey)
+                        integrals[alpha++] += weight * xPowers[k - ey] * yPowers[ey];
+            }
+        }
+
+        AddDerivativeTerms(integrals, x0, maxOrder);
+        return integrals;
     }
 
     const double Polygon2D::Diameter(const std::vector<Eigen::Vector2d>& vertices)
@@ -323,79 +323,40 @@ namespace ptp {
         return out;
     }
 
-    static const Eigen::Matrix3d RodriguesTensor(const Eigen::Vector3d& axis, const double angleInRadians) {
-        Eigen::Matrix3d skewTheta;
-        skewTheta << 0, -axis[2], axis[1], axis(2), 0, -axis(0), -axis(1), axis(0), 0.0;
-        skewTheta *= angleInRadians;
-        const double h1 = sin(angleInRadians) / angleInRadians;
-        const double h2 = 0.5 * _pow(sin(0.5 * angleInRadians) / (.5 * angleInRadians), 2);
-        return Eigen::Matrix3d::Identity() + h1 * skewTheta + h2 * skewTheta * skewTheta;
-    }
-
     const std::vector<double> Polygon3D::MonomialIntegrals(const std::vector<Eigen::Vector3d>& vertices, int maxOrder)
     {
         std::vector<double> integrals(mnl::PSpace3D::SpaceDim(maxOrder));
+        if (integrals.empty())
+            return integrals;
 
         const Eigen::Vector3d& x0 = vertices[0];
-        const size_t nv = vertices.size();
         const Eigen::Vector3d faceNormal = Normal(vertices);
-        // Create and initialize edge constants.
-        const Eigen::VectorXd edgeConstants = [&faceNormal, &x0, &vertices, &nv]() {
-            Eigen::VectorXd res = Eigen::VectorXd::Zero(nv - 2);
-            const Eigen::Matrix3d Q = RodriguesTensor(faceNormal, -M_PI2);
-            std::transform(vertices.cbegin() + 1, vertices.cend() - 1,
-                vertices.cbegin() + 2, res.begin(),
-                [&Q, &x0](const auto& xs, const auto& xe) {
-                    return (xs - x0).dot(Q * (xe - xs));
-                });
-            return res;
-            }();
+        // This rule is exact for every order up to maxOrder
+        const auto quadrature = mnl::GaussLegendreR(maxOrder);
+        std::vector<double> xPowers(maxOrder + 1), yPowers(maxOrder + 1), zPowers(maxOrder + 1);
 
-
-            for (int n = 1, ngMax = (int)ceil((maxOrder + 1.) * .5); n <= ngMax; ++n) {
-                // Initialize quadrature structures
-                const auto quadrature = mnl::GaussLegendreR(2 * n - 1);
-                const size_t ng = quadrature.size();
-                Eigen::VectorXd w = Eigen::VectorXd::Zero(ng);
-                std::vector<std::vector<Eigen::Vector3d>> edgeGaussPos(nv - 2);
-                for (auto& vec : edgeGaussPos) {
-                    vec.reserve(ng);
-                }
-                size_t g{};
-                for (const auto & [xig, wg] : quadrature) {
-                    w(g) = wg;
-                    for (size_t e = 1; e <= nv - 2; ++e) {
-                        edgeGaussPos[e - 1].push_back(vertices[e] * (1 - xig) + vertices[e + 1] * xig);
+        // The edges connected to x0 do not contribute
+        for (size_t e = 1; e + 1 < vertices.size(); ++e) {
+            const Eigen::Vector3d fromX0 = vertices[e] - x0, edge = vertices[e + 1] - vertices[e];
+            const double edgeConstant = fromX0.cross(edge).dot(faceNormal);
+            for (const auto& [xig, wg] : quadrature) {
+                const Eigen::Vector3d pos = vertices[e] * (1 - xig) + vertices[e + 1] * xig;
+                FillPowers(xPowers, pos(0));
+                FillPowers(yPowers, pos(1));
+                FillPowers(zPowers, pos(2));
+                const double weight = wg * edgeConstant;
+                size_t alpha = 0;
+                for (int k = 0; k <= maxOrder; ++k)
+                    for (int eyz = 0; eyz <= k; ++eyz) {
+                        const double weightedX = weight * xPowers[k - eyz];
+                        for (int ez = 0; ez <= eyz; ++ez)
+                            integrals[alpha++] += weightedX * yPowers[eyz - ez] * zPowers[ez];
                     }
-                    ++g;
-                }
-
-                // The order has to be iterated because of the homegeneous numerical integration
-                for (int k = 2 * (n - 1), maxk = std::min(maxOrder, 2 * n - 1); k <= maxk; ++k) {
-                    const double orderConst = pow((double)(k + 2), -1.);
-                    for (int alpha = mnl::PSpace3D::SpaceDim(k - 1), maxAlpha = mnl::PSpace3D::SpaceDim(k); alpha < maxAlpha; ++alpha) {
-                        const int
-                            ex = mnl::PSpace3D::Exponent(alpha, 0),
-                            ey = mnl::PSpace3D::Exponent(alpha, 1),
-                            ez = mnl::PSpace3D::Exponent(alpha, 2),
-                            dx = mnl::PSpace3D::D(alpha, 0),
-                            dy = mnl::PSpace3D::D(alpha, 1),
-                            dz = mnl::PSpace3D::D(alpha, 2);
-                        Eigen::VectorXd partialIntegral = Eigen::VectorXd::Zero(nv - 2);
-                        std::transform(edgeGaussPos.cbegin(), edgeGaussPos.cend(), partialIntegral.begin(),
-                            [ng, ex, ey, ez, &w](const auto& edgePosVector) {
-                                Eigen::VectorXd values = Eigen::VectorXd::Zero(ng);
-                                std::transform(edgePosVector.cbegin(), edgePosVector.cend(), values.begin(),
-                                    [ex, ey, ez](const auto& pos) { return _pow(pos[0], ex) * _pow(pos[1], ey) * _pow(pos[2], ez); });
-                                return values.dot(w);
-                            });
-                        integrals[alpha] = partialIntegral.dot(edgeConstants) + (dx >= 0 ? x0(0) * ex * integrals[dx] : 0.0) + (dy >= 0 ? x0(1) * ey * integrals[dy] : 0.0) + (dz >= 0 ? x0(2) * ez * integrals[dz] : 0.0);
-                        integrals[alpha] *= orderConst;
-                    }
-                }
             }
+        }
 
-            return integrals;
+        AddDerivativeTerms(integrals, x0, maxOrder, 2);
+        return integrals;
     }
 
     const double Polygon3D::Diameter(const std::vector<Eigen::Vector3d>& vertices)
@@ -437,41 +398,18 @@ namespace ptp {
         std::vector<double> integrals(mnl::PSpace3D::SpaceDim(maxOrder));
         const Eigen::Vector3d& x0 = vertices[0];
 
-        // Preprocess faces
-        std::vector<std::vector<size_t>> effectiveFaces;
-        std::vector<std::vector<double>> faceMonIntegrals;
-        std::vector<Eigen::Vector3d> faceNormals;
-        effectiveFaces.reserve(faces.size());
-        faceMonIntegrals.reserve(faces.size());
-        faceNormals.reserve(faces.size());
         for (const auto& face : faces) {
+            // The faces connected to x0 do not contribute
             if (std::find(face.cbegin(), face.cend(), 0) != face.cend())
                 continue;
-            effectiveFaces.emplace_back(face);
-            faceNormals.emplace_back(Polygon3D::Normal(Polygon3D::GetVertices(vertices, face)));
-            faceMonIntegrals.emplace_back(Polygon3D::MonomialIntegrals(Polygon3D::GetVertices(vertices, face), maxOrder));
-        }
-        const size_t nFaces = effectiveFaces.size();
-
-        for (int k = 0; k <= maxOrder; ++k) {
-            const double orderConst = pow((double)(k + 3), -1.);
-            for (int alpha = mnl::PSpace3D::SpaceDim(k - 1), maxAlpha = mnl::PSpace3D::SpaceDim(k); alpha < maxAlpha; ++alpha) {
-                const int ex = mnl::PSpace3D::Exponent(alpha, 0), ey = mnl::PSpace3D::Exponent(alpha, 1), ez = mnl::PSpace3D::Exponent(alpha, 2);
-                const int dx = mnl::PSpace3D::D(alpha, 0), dy = mnl::PSpace3D::D(alpha, 1), dz = mnl::PSpace3D::D(alpha, 2);
-                const Eigen::Vector3d intGradAlpha(
-                    (dx == -1 ? 0.0 : ex * integrals[dx]),
-                    (dy == -1 ? 0.0 : ey * integrals[dy]),
-                    (dz == -1 ? 0.0 : ez * integrals[dz])
-                );
-
-                for (size_t f{}; f < nFaces; ++f)
-                    integrals[alpha] += (vertices[effectiveFaces[f][0]] - x0).dot(faceNormals[f]) * faceMonIntegrals[f][alpha];
-
-                integrals[alpha] += intGradAlpha.dot(x0);
-                integrals[alpha] *= orderConst;
-            }
+            const std::vector<Eigen::Vector3d> faceVertices = Polygon3D::GetVertices(vertices, face);
+            const double faceConstant = (faceVertices[0] - x0).dot(Polygon3D::Normal(faceVertices));
+            const std::vector<double> faceIntegrals = Polygon3D::MonomialIntegrals(faceVertices, maxOrder);
+            for (size_t alpha = 0; alpha < integrals.size(); ++alpha)
+                integrals[alpha] += faceConstant * faceIntegrals[alpha];
         }
 
+        AddDerivativeTerms(integrals, x0, maxOrder, 3);
         return integrals;
     }
 
