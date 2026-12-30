@@ -32,6 +32,7 @@ namespace ptp {
 		const double Diameter(const std::vector<Eigen::Vector2d>& vertices);
 		const std::vector<Eigen::Vector3d> UniqueSides(const std::vector<Eigen::Vector2d>& vertices);
 		const std::vector<Eigen::Vector3d> UniqueReentrantSides(const std::vector<Eigen::Vector2d>& vertices);
+		const std::vector<std::array<size_t, 3>> Triangulation(const std::vector<Eigen::Vector2d>& vertices);
 	}
 
 	namespace Polygon3D {
@@ -43,9 +44,9 @@ namespace ptp {
 	}
 
 	namespace Polyhedron {
-		const std::vector<double> MonomialIntegrals(const std::vector<Eigen::Vector3d> vertices, const std::vector<std::vector<size_t>> faces, int maxOrder);
+		const std::vector<double> MonomialIntegrals(const std::vector<Eigen::Vector3d>& vertices, const std::vector<std::vector<size_t>>& faces, int maxOrder);
 		const double Diameter(const std::vector<Eigen::Vector3d>& vertices);
-		const std::vector<Eigen::Vector4d> UniquePlanes(const std::vector<Eigen::Vector3d> vertices, const std::vector<std::vector<size_t>> faces);
+		const std::vector<Eigen::Vector4d> UniquePlanes(const std::vector<Eigen::Vector3d>& vertices, const std::vector<std::vector<size_t>>& faces);
 	}
 
 	namespace Transform {
@@ -63,6 +64,11 @@ The `Diameter` functions return the largest distance between two vertices in the
 
 `Polgon2D::UniqueSides` and `Polygon2D::UniqueReentrantSides` both return a list of `Eigen::Vector3d` representing the coefficients `{a, b, c}` for the line defined by `a + bx + cy = 0`.
 Unique sides represent the support lines for the boundary of the `Polygon2D`, and Unique reentrant sides represents the support lines that define concavities.
+
+`Polygon2D::Triangulation` splits a simple polygon, ordered counterclockwise, into triangles by ear clipping.
+Each triangle is a list of three vertex indices.
+Triangles smaller than 0.1% of the polygon area are left out, so hanging nodes may not appear in any triangle.
+If there is no valid ear left, e.g., when the vertices are ordered clockwise, it throws `std::invalid_argument`.
 
 The `Polygon3D::PlaneEquation` function returns an `Eigen::Vector4d` containing the scalar coefficients `{a,b,c,d}` for the plane equation in the format `a + bx + cy + dz = 0`.
 This is, in turn, used by `Polyhedron::UniquePlanes` in similar manner to what was done for `Polygon2D`
