@@ -23,7 +23,7 @@
 			* ptp::Transform (auxiliar for the Test framework)
 			
 			The code is produced in C++17.
-			It includes only <Eigen/Core> and <vector> in the header.
+			It includes only <Eigen/Core>, <array> and <vector> in the header.
 			And includes <algorithm>, <Eigen/Dense>, <mnl.hpp> and <glq.hpp> in the source file.
 
 **********************************************************************************************************************************/
@@ -32,6 +32,7 @@
 #ifndef PTP
 #define PTP
 #include <Eigen/Eigen/Core>
+#include <array>
 #include <vector>
 
 namespace ptp {
@@ -53,9 +54,9 @@ namespace ptp {
 	}
 
 	namespace Polyhedron {
-		const std::vector<double> 			MonomialIntegrals(const std::vector<Eigen::Vector3d> vertices, const std::vector<std::vector<size_t>> faces, int maxOrder);
+		const std::vector<double> 			MonomialIntegrals(const std::vector<Eigen::Vector3d>& vertices, const std::vector<std::vector<size_t>>& faces, int maxOrder);
 		const double 						Diameter(const std::vector<Eigen::Vector3d>& vertices);
-		const std::vector<Eigen::Vector4d> 	UniquePlanes(const std::vector<Eigen::Vector3d> vertices, const std::vector<std::vector<size_t>> faces);
+		const std::vector<Eigen::Vector4d> 	UniquePlanes(const std::vector<Eigen::Vector3d>& vertices, const std::vector<std::vector<size_t>>& faces);
 	}
 
 	namespace Transform {

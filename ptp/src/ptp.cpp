@@ -167,7 +167,7 @@ namespace ptp {
         return out;
     }
 
-    int Orientation(const Eigen::Vector2d& p0, const Eigen::Vector2d& p1, const Eigen::Vector2d& p2){
+    static int Orientation(const Eigen::Vector2d& p0, const Eigen::Vector2d& p1, const Eigen::Vector2d& p2){
         //This was adapted from https://www.geeksforgeeks.org/check-if-two-given-line-segments-intersect/
         // Tolerance for detecting colinearity
         constexpr double tol = 1e-6;
@@ -182,7 +182,7 @@ namespace ptp {
         return 0;
     }
 
-    bool LinesIntersect(const std::array<Eigen::Vector2d, 2>& one, const std::array<Eigen::Vector2d, 2>& other) {
+    static bool LinesIntersect(const std::array<Eigen::Vector2d, 2>& one, const std::array<Eigen::Vector2d, 2>& other) {
         // This algorithm was adapted from https://www.geeksforgeeks.org/check-if-two-given-line-segments-intersect/
         // This is performed with orientation checks
         int o1 = Orientation(one[0], one[1], other[0]);
@@ -201,7 +201,7 @@ namespace ptp {
         return false;
     }
 
-    bool IsDiagonal(const std::vector<Eigen::Vector2d>& polygon, const std::array<Eigen::Vector2d, 2>& line){
+    static bool IsDiagonal(const std::vector<Eigen::Vector2d>& polygon, const std::array<Eigen::Vector2d, 2>& line){
         const size_t nv = polygon.size();
         std::vector<std::array<Eigen::Vector2d, 2>> edges;
         edges.reserve(nv);
@@ -393,7 +393,7 @@ namespace ptp {
         return vertices;
     }
 
-    const std::vector<double> Polyhedron::MonomialIntegrals(const std::vector<Eigen::Vector3d> vertices, const std::vector<std::vector<size_t>> faces, int maxOrder)
+    const std::vector<double> Polyhedron::MonomialIntegrals(const std::vector<Eigen::Vector3d>& vertices, const std::vector<std::vector<size_t>>& faces, int maxOrder)
     {
         std::vector<double> integrals(mnl::PSpace3D::SpaceDim(maxOrder));
         const Eigen::Vector3d& x0 = vertices[0];
@@ -434,7 +434,7 @@ namespace ptp {
                 [&current](const auto& other) { return current.dot(other) >= 1. - 1e-9; }), planes.end());
         }
     }
-    const std::vector<Eigen::Vector4d> Polyhedron::UniquePlanes(const std::vector<Eigen::Vector3d> vertices, const std::vector<std::vector<size_t>> faces)
+    const std::vector<Eigen::Vector4d> Polyhedron::UniquePlanes(const std::vector<Eigen::Vector3d>& vertices, const std::vector<std::vector<size_t>>& faces)
     {
         std::vector<Eigen::Vector4d> out;
         out.reserve(faces.size());
