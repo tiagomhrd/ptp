@@ -277,6 +277,72 @@ static Eigen::Matrix3d cuboidInertiaTensor(const double dx, const double dy, con
 	return I;
 }
 
+// Integral of x^n over [a, b]
+static double powerIntegral(const double a, const double b, const int n) {
+	return (_pow(b, n + 1) - _pow(a, n + 1)) / (n + 1);
+}
+
+// Integral of x^i y^j over an L-shape: [1, 3] x [2, 3] and [1, 2] x [3, 5]
+static double lShapeIntegral(const int i, const int j) {
+	return powerIntegral(1., 3., i) * powerIntegral(2., 3., j) + powerIntegral(1., 2., i) * powerIntegral(3., 5., j);
+}
+
+// The loops below follow the monomial order: by total order, then by decreasing exponent of x, then of y.
+TEST_CASE("Higher order integrals") {
+	constexpr double relTol = 1e-10;
+	const std::vector<Eigen::Vector2d> rectangle{ {1., 2.}, {3., 2.}, {3., 5.}, {1., 5.} };
+	const std::vector<Eigen::Vector2d> lShape{ {1., 2.}, {3., 2.}, {3., 3.}, {2., 3.}, {2., 5.}, {1., 5.} };
+	SECTION("Polygon2D") {
+		const int maxOrder = 40;
+		const auto rectangleInts = ptp::Polygon2D::MonomialIntegrals(rectangle, maxOrder);
+		const auto lShapeInts = ptp::Polygon2D::MonomialIntegrals(lShape, maxOrder);
+		size_t alpha = 0;
+		for (int k = 0; k <= maxOrder; ++k)
+			for (int i = k; i >= 0; --i, ++alpha) {
+				const int j = k - i;
+				REQUIRE_THAT(rectangleInts[alpha], Catch::Matchers::WithinRel(powerIntegral(1., 3., i) * powerIntegral(2., 5., j), relTol));
+				REQUIRE_THAT(lShapeInts[alpha], Catch::Matchers::WithinRel(lShapeIntegral(i, j), relTol));
+			}
+		REQUIRE(alpha == rectangleInts.size());
+	}
+	SECTION("Polygon3D") {
+		// L-shape on the plane z = 1 + x / 2
+		const int maxOrder = 12;
+		std::vector<Eigen::Vector3d> polygon;
+		for (const auto& v : lShape)
+			polygon.emplace_back(v(0), v(1), 1. + .5 * v(0));
+		const double jacobian = sqrt(1.25);
+		const auto ints = ptp::Polygon3D::MonomialIntegrals(polygon, maxOrder);
+		size_t alpha = 0;
+		for (int k = 0; k <= maxOrder; ++k)
+			for (int i = k; i >= 0; --i)
+				for (int j = k - i; j >= 0; --j, ++alpha) {
+					// Binomial expansion of z^l
+					const int l = k - i - j;
+					double expected = 0., binomial = 1.;
+					for (int m = 0; m <= l; ++m) {
+						expected += binomial * _pow(.5, m) * lShapeIntegral(i + m, j);
+						binomial *= (l - m) / (m + 1.);
+					}
+					REQUIRE_THAT(ints[alpha], Catch::Matchers::WithinRel(jacobian * expected, relTol));
+				}
+		REQUIRE(alpha == ints.size());
+	}
+	SECTION("Polyhedron") {
+		// Box [1, 3] x [2, 5] x [1, 2]
+		const int maxOrder = 12;
+		Polyhedron box = cuboid(2., 3., 1.);
+		ptp::Transform::TranslateVertices(box.vertices, Eigen::Vector3d(2., 3.5, 1.5));
+		const auto ints = ptp::Polyhedron::MonomialIntegrals(box.vertices, box.faces, maxOrder);
+		size_t alpha = 0;
+		for (int k = 0; k <= maxOrder; ++k)
+			for (int i = k; i >= 0; --i)
+				for (int j = k - i; j >= 0; --j, ++alpha)
+					REQUIRE_THAT(ints[alpha], Catch::Matchers::WithinRel(powerIntegral(1., 3., i) * powerIntegral(2., 5., j) * powerIntegral(1., 2., k - i - j), relTol));
+		REQUIRE(alpha == ints.size());
+	}
+}
+
 // Every returned line must contain its share of the boundary, and be positive on the inner side.
 static void checkLines(const std::vector<Eigen::Vector3d>& lines, const std::vector<Eigen::Vector2d>& vertices, const Eigen::Vector2d& inside) {
 	for (const auto& line : lines) {
