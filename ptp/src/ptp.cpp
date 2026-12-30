@@ -380,7 +380,12 @@ namespace ptp {
 
     const Eigen::Vector3d Polygon3D::Normal(const std::vector<Eigen::Vector3d>& vertices)
     {
-        return (vertices[1] - vertices[0]).cross(vertices[2] - vertices[0]).normalized();
+        // Newell's method: summing over every edge handles collinear and reentrant vertices.
+        const Eigen::Vector3d& x0 = vertices[0];
+        Eigen::Vector3d areaVector = Eigen::Vector3d::Zero();
+        for (size_t v = 1; v + 1 < vertices.size(); ++v)
+            areaVector += (vertices[v] - x0).cross(vertices[v + 1] - x0);
+        return areaVector.normalized();
     }
 
     const Eigen::Vector4d Polygon3D::PlaneEquation(const std::vector<Eigen::Vector3d>& vertices)
