@@ -1,4 +1,5 @@
 #define _USE_MATH_DEFINES
+#include <algorithm>
 #include <cmath>
 #include "catch_amalgamated.hpp"
 #include "src/ptp.h"
@@ -198,6 +199,23 @@ TEST_CASE("Polygon3D") {
 			}
 		}
 		ss.str("");
+	}
+}
+
+TEST_CASE("Polygon3D Normal") {
+	const Eigen::Vector3d up(0., 0., 1.);
+	SECTION("First three vertices are collinear") {
+		const std::vector<Eigen::Vector3d> square{ {0., 0., 2.}, {.5, 0., 2.}, {1., 0., 2.}, {1., 1., 2.}, {0., 1., 2.} };
+		REQUIRE((ptp::Polygon3D::Normal(square) - up).norm() < tol);
+		REQUIRE_THAT(ptp::Polygon3D::MonomialIntegrals(square, 0)[0], Catch::Matchers::WithinAbs(1., tol));
+	}
+	SECTION("L-shape, starting from every vertex") {
+		std::vector<Eigen::Vector3d> polygon{ {0., 0., 0.}, {2., 0., 0.}, {2., 1., 0.}, {1., 1., 0.}, {1., 2., 0.}, {0., 2., 0.} };
+		for (size_t i = 0; i < polygon.size(); ++i) {
+			REQUIRE((ptp::Polygon3D::Normal(polygon) - up).norm() < tol);
+			REQUIRE_THAT(ptp::Polygon3D::MonomialIntegrals(polygon, 0)[0], Catch::Matchers::WithinAbs(3., tol));
+			std::rotate(polygon.begin(), polygon.begin() + 1, polygon.end());
+		}
 	}
 }
 
@@ -432,6 +450,16 @@ TEST_CASE("Polyhedra") {
 				REQUIRE_THAT(I(1, 1), Catch::Matchers::WithinAbs(monInts[4] + monInts[9], tol));
 				REQUIRE_THAT(I(2, 2), Catch::Matchers::WithinAbs(monInts[4] + monInts[7], tol));
 			}
+		}
+	}
+	SECTION("Brick with a hanging node") {
+		Polyhedron brick = cuboid(1., 2., 3.);
+		brick.vertices.push_back(.5 * (brick.vertices[5] + brick.vertices[6]));
+		std::vector<size_t>& face = brick.faces[1];
+		face = { 1, 2, 6, 8, 5 };
+		for (size_t i = 0; i < face.size(); ++i) {
+			REQUIRE_THAT(ptp::Polyhedron::MonomialIntegrals(brick.vertices, brick.faces, 0)[0], Catch::Matchers::WithinAbs(6., tol));
+			std::rotate(face.begin(), face.begin() + 1, face.end());
 		}
 	}
 	SECTION("Brick") {
