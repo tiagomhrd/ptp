@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <numeric>
+#include <stdexcept>
 
 #include <Eigen/Eigen/Dense>
 #include <mnl/include/mnl.hpp>
@@ -215,6 +216,31 @@ namespace ptp {
         return std::none_of(edges.cbegin(), edges.cend(), IntersectsWithLine);
     }
 
+    // Checks if any other vertex of the polygon lies in the closed triangle formed by an ear, given by its tip.
+    static bool EarContainsVertex(const std::vector<Eigen::Vector2d>& polygon, const size_t tip) {
+        const size_t nv = polygon.size();
+        const Eigen::Vector2d& a = polygon[(tip + nv - 1) % nv], b = polygon[tip], c = polygon[(tip + 1) % nv];
+        // Twice the signed area of a triangle
+        auto Cross = [](const Eigen::Vector2d& p, const Eigen::Vector2d& q, const Eigen::Vector2d& r) {
+            return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+        };
+        // Relative to the size of the ear
+        const double tol = 1e-12 * std::max({ (b - a).squaredNorm(), (c - b).squaredNorm(), (a - c).squaredNorm() });
+
+        for (size_t i = 2; i < nv - 1; ++i) {
+            const size_t v = (tip + i) % nv;
+            const Eigen::Vector2d& p = polygon[v];
+            const double diagonalSide = Cross(c, a, p);
+            if (Cross(a, b, p) < -tol || Cross(b, c, p) < -tol || diagonalSide < -tol)
+                continue;
+            // Hanging nodes along the diagonal do not invalidate the ear.
+            if (diagonalSide <= tol && std::abs(Cross(polygon[(v + nv - 1) % nv], p, polygon[(v + 1) % nv])) <= tol)
+                continue;
+            return true;
+        }
+        return false;
+    }
+
     /* This is an implementation of the Ear Clipping algorithm for polygon triangulation */
     const std::vector<std::array<size_t, 3>> Polygon2D::Triangulation(const std::vector<Eigen::Vector2d> &vertices)
     {
@@ -240,7 +266,11 @@ namespace ptp {
         };
 
         size_t start = 0;
+        size_t rejected = 0; // Consecutive candidates rejected since the last vertex was removed
         while (indices.size() > 3) {
+            if (rejected == indices.size())
+                throw std::invalid_argument("ptp::Polygon2D::Triangulation: no valid ear found, vertices must form a simple polygon ordered counterclockwise.");
+
             // Get remaining polygon
             const auto nv = indices.size();
             std::vector<Eigen::Vector2d> vanGogh;
@@ -261,27 +291,31 @@ namespace ptp {
                 const auto& earTipIterator = std::find(indices.cbegin(), indices.cend(), earIndices[1]);
                 indices.erase(earTipIterator);
                 start %= (nv - 1);
+                rejected = 0;
                 continue;
             }
 
             // Not a valid diagonal.
             if (earArea < 0.0) {
                 start = (start + 1) % nv;
+                ++rejected;
                 continue;
             }
 
             // Reaching here implies earArea > tolerableArea
-            // Check if trialDiagonal intersects any of the edges
-            if (IsDiagonal(vanGogh, trialDiagonal)) {
+            // Check if trialDiagonal intersects any of the edges, or if it lies outside of the polygon
+            if (IsDiagonal(vanGogh, trialDiagonal) && !EarContainsVertex(vanGogh, (start + 1) % nv)) {
                 out.emplace_back(std::move(earIndices));
                 const auto& earTipIterator = std::find(indices.cbegin(), indices.cend(), earIndices[1]);
                 indices.erase(earTipIterator);
                 start %= (nv - 1);
+                rejected = 0;
                 continue;
             }
 
-            // If intersects any edge, try the next ear.
+            // If the ear is not valid, try the next one.
             start = (start + 1) % nv;
+            ++rejected;
         }
 
         // Reaching here means only one triangle is left in indices.

@@ -1,5 +1,7 @@
 #define _USE_MATH_DEFINES
+#include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include "catch_amalgamated.hpp"
 #include "src/ptp.h"
 #include <iostream>
@@ -731,6 +733,33 @@ TEST_CASE("Triangulation") {
 			polygon.push_back((polygon[0] + polygon[2 + n]) / 2.);
 			REQUIRE(ptp::Polygon2D::Triangulation(polygon).size() == 1);
 		}
+	}
+	SECTION("Concave polygons, starting from every vertex") {
+		const std::vector<Eigen::Vector2d> dart{ {4., 2.}, {0., 0.}, {4., -2.}, {1., 0.} };
+		const std::vector<Eigen::Vector2d> u{ {0., 0.}, {3., 0.}, {3., 3.}, {2., 3.}, {2., 1.}, {1., 1.}, {1., 3.}, {0., 3.} };
+		for (const double scale : { 1., 1e-3 }) {
+			for (auto polygon : { dart, u }) {
+				for (auto& vertex : polygon)
+					vertex *= scale;
+				const double area = ptp::Polygon2D::MonomialIntegrals(polygon, 0)[0];
+				for (size_t i = 0; i < polygon.size(); ++i) {
+					const auto triangulation = ptp::Polygon2D::Triangulation(polygon);
+					REQUIRE(triangulation.size() == polygon.size() - 2);
+					double sum = 0.;
+					for (const auto& t : triangulation) {
+						const double triangle = ptp::Polygon2D::MonomialIntegrals({ polygon[t[0]], polygon[t[1]], polygon[t[2]] }, 0)[0];
+						REQUIRE(triangle > 0.);
+						sum += triangle;
+					}
+					REQUIRE_THAT(sum / area, Catch::Matchers::WithinAbs(1., tol));
+					std::rotate(polygon.begin(), polygon.begin() + 1, polygon.end());
+				}
+			}
+		}
+	}
+	SECTION("Clockwise polygon") {
+		const std::vector<Eigen::Vector2d> square{ {0., 0.}, {0., 1.}, {1., 1.}, {1., 0.} };
+		REQUIRE_THROWS_AS(ptp::Polygon2D::Triangulation(square), std::invalid_argument);
 	}
 }
 
