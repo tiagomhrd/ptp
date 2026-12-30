@@ -82,6 +82,12 @@ TEST_CASE("Polygon2D") {
 	}
 }
 
+TEST_CASE("Orders outside of the quadrature tables") {
+	const std::vector<Eigen::Vector2d> square{ {0., 0.}, {1., 0.}, {1., 1.}, {0., 1.} };
+	REQUIRE_NOTHROW(ptp::Polygon2D::MonomialIntegrals(square, 61));
+	REQUIRE_THROWS_AS(ptp::Polygon2D::MonomialIntegrals(square, 62), std::out_of_range);
+}
+
 TEST_CASE("Unique sides with hanging nodes") {
 	for (int n = 0; n < 10; ++n) {
 		// Unit square with n hanging nodes on the bottom side
