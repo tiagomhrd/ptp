@@ -81,6 +81,19 @@ TEST_CASE("Polygon2D") {
 	}
 }
 
+TEST_CASE("Unique sides with hanging nodes") {
+	for (int n = 0; n < 10; ++n) {
+		// Unit square with n hanging nodes on the bottom side
+		std::vector<Eigen::Vector2d> square{ {0., 0.} };
+		for (int i = 1; i <= n; ++i)
+			square.emplace_back(i / (n + 1.), 0.);
+		square.emplace_back(1., 0.);
+		square.emplace_back(1., 1.);
+		square.emplace_back(0., 1.);
+		REQUIRE(ptp::Polygon2D::UniqueSides(square).size() == 4);
+	}
+}
+
 static const Eigen::Matrix3d RodriguesTensor(const Eigen::Vector3d& axis, const double angleInRadians) {
 	Eigen::Matrix3d skewTheta;
 	skewTheta << 0, -axis[2], axis[1], axis(2), 0, -axis(0), -axis(1), axis(0), 0.0;
@@ -739,6 +752,22 @@ TEST_CASE("Polyhedra") {
 				REQUIRE_THAT(I(2, 2), Catch::Matchers::WithinAbs(monInts[4] + monInts[7], tol));
 			}
 		}
+	}
+}
+
+TEST_CASE("Unique planes with split faces") {
+	for (int n = 1; n < 10; ++n) {
+		// Unit cube with the top face split into n strips
+		Polyhedron cube = cuboid(1., 1., 1.);
+		cube.faces.pop_back();
+		for (int i = 0; i <= n; ++i) {
+			const double x = -.5 + i / (double)n;
+			cube.vertices.emplace_back(x, -.5, .5);
+			cube.vertices.emplace_back(x, .5, .5);
+		}
+		for (size_t i = 0; i < (size_t)n; ++i)
+			cube.faces.push_back({ 8 + 2 * i, 10 + 2 * i, 11 + 2 * i, 9 + 2 * i });
+		REQUIRE(ptp::Polyhedron::UniquePlanes(cube.vertices, cube.faces).size() == 6);
 	}
 }
 

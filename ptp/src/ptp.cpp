@@ -117,14 +117,10 @@ namespace ptp {
             return;
 
         // Second step - remove repeated
-        for (auto it = lines.begin(), begin = it, end = lines.end(); it != end; ++it) {
-            for (auto it2 = it + 1; it2 != end; ++it2) {
-                if ((*it).dot(*it2) >= 1. - 1e-9) {
-                    lines.erase(it2);
-                    end = lines.end();
-                    break;
-                }
-            }
+        for (size_t i = 0; i < lines.size(); ++i) {
+            const auto current = lines[i];
+            lines.erase(std::remove_if(lines.begin() + i + 1, lines.end(),
+                [&current](const auto& other) { return current.dot(other) >= 1. - 1e-9; }), lines.end());
         }
     };
     const std::vector<Eigen::Vector3d> Polygon2D::UniqueSides(const std::vector<Eigen::Vector2d>& vertices)
@@ -460,14 +456,10 @@ namespace ptp {
             return;
 
         // Second step - remove repeated
-        for (auto it = planes.begin(), begin = it, end = planes.end(); it != end; ++it) {
-            for (auto it2 = it + 1; it2 != end; ++it2) {
-                if ((*it).dot(*it2) >= 1. - 1e-9) {
-                    planes.erase(it2);
-                    end = planes.end();
-                    break;
-                }
-            }
+        for (size_t i = 0; i < planes.size(); ++i) {
+            const auto current = planes[i];
+            planes.erase(std::remove_if(planes.begin() + i + 1, planes.end(),
+                [&current](const auto& other) { return current.dot(other) >= 1. - 1e-9; }), planes.end());
         }
     }
     const std::vector<Eigen::Vector4d> Polyhedron::UniquePlanes(const std::vector<Eigen::Vector3d> vertices, const std::vector<std::vector<size_t>> faces)
